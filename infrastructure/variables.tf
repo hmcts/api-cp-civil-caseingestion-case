@@ -96,6 +96,10 @@ variable "apis" {
     try_it_auth_headers = optional(bool, false)
     # Consumers that get an API-scoped APIM subscription; each key is stored in Key Vault.
     consumers = optional(list(string), [])
+    # Roles one of which the write_operations also need (as well as required_roles); empty = no extra check.
+    write_roles = optional(list(string), [])
+    # APIM operation ids treated as writes. APIM names imported operations <method>-<path>.
+    write_operations = optional(list(string), ["post-cases"])
   }))
 
   validation {

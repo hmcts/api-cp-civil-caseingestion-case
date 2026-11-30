@@ -102,3 +102,36 @@ resource "azurerm_api_management_api_policy" "api_policy" {
 
   depends_on = [module.apis]
 }
+
+locals {
+  # One operation policy per write operation of each API that sets write_roles.
+  write_operation_policies = {
+    for pair in flatten([
+      for api_key, api in var.apis : [
+        for operation_id in api.write_operations : {
+          api_key      = api_key
+          operation_id = operation_id
+          write_roles  = api.write_roles
+        }
+      ] if length(api.write_roles) > 0
+    ]) : "${pair.api_key}:${pair.operation_id}" => pair
+  }
+}
+
+# Write operations (POST /cases) also need one of write_roles, as well as the API-wide required_roles.
+resource "azurerm_api_management_api_operation_policy" "write_operation_policy" {
+  for_each = local.write_operation_policies
+
+  api_name            = module.apis[each.value.api_key].name
+  api_management_name = var.api_mgmt_name
+  resource_group_name = var.api_mgmt_rg
+  operation_id        = each.value.operation_id
+
+  xml_content = templatefile("${path.module}/policies/write-operation-policy.xml", {
+    tenant_id   = var.entra_tenant_id
+    client_id   = var.entra_client_id
+    write_roles = each.value.write_roles
+  })
+
+  depends_on = [azurerm_api_management_api_policy.api_policy]
+}

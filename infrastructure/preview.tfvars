@@ -33,7 +33,9 @@ apis = {
     service_host        = "sitamp01-appgw.sit.nl.cjscp"
     service_path        = "/cpci/v1"
     revision            = "1"
-    required_roles      = ["app.read"]
+    # Read or write lets a caller in; POST /cases also needs app.write (write-operation-policy.xml, ADR 003 in the service).
+    required_roles      = ["app.read", "app.write"]
+    write_roles         = ["app.write"]
     try_it_auth_headers = true
     consumers           = ["amp-enforcement-external-client"]
   }
