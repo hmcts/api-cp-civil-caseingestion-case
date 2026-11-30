@@ -30,8 +30,8 @@ https://hmcts.atlassian.net/wiki/spaces/DATAIN/pages/391775615/CPCI-new-API-runb
 | APIM instance / tfvars | `sps-api-mgmt-sbox` / `infrastructure/sbox.tfvars` | `sps-api-mgmt-preview` / `infrastructure/preview.tfvars` |
 | Entra tenant | sbox `d44f885c-4fac-47bf-afde-d7d861ec4d7b` | stg `db827888-77df-4707-b3d9-24a3dfe32889` |
 | API app (audience) | `amp-api-caseingestion` `6474e0e1-d2b3-4383-a7d0-5253c8dc9ff4` | `amp-api-cpci` `6ce2737c-86bc-4e5c-8399-e3986c598879` |
-| Test caller `amp-test-external-client` | `378a2954-c99b-4f8d-a35b-e0e70ecd3ea5` | `e5b947ce-a761-4373-a437-2e21447d4808` (`app.read` only: POST gets 403) |
-| Enforcement caller `amp-enforcement-external-client` | – | `cfc4d419-ff0f-472e-859f-bce653826b84` (`app.read` + `app.write` on `amp-api-cpci`) |
+| Test caller `amp-test-external-client` | `378a2954-c99b-4f8d-a35b-e0e70ecd3ea5` (`app.read` only) | `e5b947ce-a761-4373-a437-2e21447d4808` (`app.read` only: POST gets 403) |
+| Enforcement caller `amp-enforcement-external-client` | `f550dab8-8103-42fe-931b-f03bf80185ef` (`app.read` + `app.write`) | `cfc4d419-ff0f-472e-859f-bce653826b84` (`app.read` + `app.write` on `amp-api-cpci`) |
 | APIM backend (`service_host`) | `devamp01-appgw.dev.nl.cjscp` | `sitamp01-appgw.sit.nl.cjscp` |
 | Deploy branch / env file | `env/dev` / `services/service-cp-civil-caseingestion-case/dev.yml` | `env/sit` / `services/service-cp-civil-caseingestion-case/sit.yml` |
 | Cluster / namespace | `K8-DEV-CS01-CL01` / `ns-dev-amp-01` | `K8-SIT-CS01-CL01` / `ns-sit-amp-01` |
@@ -45,8 +45,8 @@ to become the SIT entry point later. Keep `demo.tfvars` in step with `preview.tf
 
 ## Write role (POST needs `app.write`)
 
-Since 30 Nov 2026 SIT separates reading from submitting (ADR 003 in the service repo). Dev (sbox) doesn't yet:
-there it's still `app.read` for everything.
+Since 30 Nov 2026 dev and SIT both separate reading from submitting (ADR 003 in the service repo).
+Dev: external-entra-id #80, api #21, cp-vp-aks-deploy #178, cpp-terraform-federation-credentials #68.
 
 | Layer | Setting | Effect |
 | --- | --- | --- |
@@ -67,7 +67,7 @@ In `tfvars`, keep comments **above** `apis = {`, not inside the block: a comment
 - [ ] 1. API repo merged to `main` → package `0.0.0-<commit>` published (Build and Publish DRAFT).
 - [ ] 2. Service builds against it; merge to `main` → image tag from the **Wait-ACR-Copy** log line
       `Resolved real tag from ADO logs: …`.
-- [ ] 3. `external-entra-id`, `tenants/sbox/config/apps.yaml`: the API app with role `app.read`, and the caller granted it.
+- [ ] 3. `external-entra-id`, `tenants/sbox/config/apps.yaml`: the API app with roles `app.read` and `app.write`, and each caller granted what it needs (see Write role).
 - [ ] 4. `azure-github-federation-config`, `app-registrations.yaml`: the API repo's two subjects under **DTS AMp Sandbox**:
       `repo:hmcts@22817111/api-cp-civil-caseingestion-case@1461309431:pull_request` and `…:ref:refs/heads/main`.
 - [ ] 5. API repo Actions variables `AZURE_CLIENT_ID_SBOX`, `AZURE_SUBSCRIPTION_SBOX`, `AZURE_SUBSCRIPTION_ID_SBOX`,
@@ -75,7 +75,7 @@ In `tfvars`, keep comments **above** `apis = {`, not inside the block: a comment
       (`gh variable get … | gh variable set …`). They aren't secrets.
 - [ ] 6. `sbox.tfvars` → PR plan adds only → merge applies → `curl …/amp/cpci/v1/submissions/<uuid>` gives `401`.
 - [ ] 7. `cp-vp-aks-deploy` PR into `env/dev`: name in `vp-config/apps_to_deploy`, block in
-      `vp-config/services_values.yml`, `dev.yml` with `AUTH_*` and `PUBLIC_BASE_URL`.
+      `vp-config/services_values.yml`, `dev.yml` with `AUTH_*` (including `AUTH_WRITE_ROLES`) and `PUBLIC_BASE_URL`.
 - [ ] 8. Pipeline 434 (values below). Pod `2/2 Running`.
 - [ ] 9. CJSCPPUID mapping for the caller (`vars/dev.tfvars`) + pipeline 550, as below.
 - [ ] 10. Subscription key in the [sandbox portal](https://amp-portal.sandbox.api.hmcts.net), then the smoke test.
