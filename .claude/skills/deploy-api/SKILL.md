@@ -30,8 +30,8 @@ https://hmcts.atlassian.net/wiki/spaces/DATAIN/pages/391775615/CPCI-new-API-runb
 | APIM instance / tfvars | `sps-api-mgmt-sbox` / `infrastructure/sbox.tfvars` | `sps-api-mgmt-preview` / `infrastructure/preview.tfvars` |
 | Entra tenant | sbox `d44f885c-4fac-47bf-afde-d7d861ec4d7b` | stg `db827888-77df-4707-b3d9-24a3dfe32889` |
 | API app (audience) | `amp-api-caseingestion` `6474e0e1-d2b3-4383-a7d0-5253c8dc9ff4` | `amp-api-cpci` `6ce2737c-86bc-4e5c-8399-e3986c598879` |
-| Test caller `amp-test-external-client` | `378a2954-c99b-4f8d-a35b-e0e70ecd3ea5` | `e5b947ce-a761-4373-a437-2e21447d4808` |
-| Enforcement caller `amp-enforcement-external-client` | – | `cfc4d419-ff0f-472e-859f-bce653826b84` (`app.read` on `amp-api-cpci` only) |
+| Test caller `amp-test-external-client` | `378a2954-c99b-4f8d-a35b-e0e70ecd3ea5` | `e5b947ce-a761-4373-a437-2e21447d4808` (`app.read` only: POST gets 403) |
+| Enforcement caller `amp-enforcement-external-client` | – | `cfc4d419-ff0f-472e-859f-bce653826b84` (`app.read` + `app.write` on `amp-api-cpci`) |
 | APIM backend (`service_host`) | `devamp01-appgw.dev.nl.cjscp` | `sitamp01-appgw.sit.nl.cjscp` |
 | Deploy branch / env file | `env/dev` / `services/service-cp-civil-caseingestion-case/dev.yml` | `env/sit` / `services/service-cp-civil-caseingestion-case/sit.yml` |
 | Cluster / namespace | `K8-DEV-CS01-CL01` / `ns-dev-amp-01` | `K8-SIT-CS01-CL01` / `ns-sit-amp-01` |
@@ -42,6 +42,25 @@ https://hmcts.atlassian.net/wiki/spaces/DATAIN/pages/391775615/CPCI-new-API-runb
 **APIM demo** (`infrastructure/demo.tfvars`, `https://sps-api-mgmt.demo.api.hmcts.net/amp/cpci/v1`) is also
 registered and routes to SIT. It **doesn't connect to CP yet**, so SIT callers use **preview**. Demo is planned
 to become the SIT entry point later. Keep `demo.tfvars` in step with `preview.tfvars`.
+
+## Write role (POST needs `app.write`)
+
+Since 30 Nov 2026 SIT separates reading from submitting (ADR 003 in the service repo). Dev (sbox) doesn't yet:
+there it's still `app.read` for everything.
+
+| Layer | Setting | Effect |
+| --- | --- | --- |
+| Entra (`apps.yaml`) | role `app.write` on the API app; grant it only to callers that submit | Token carries `roles: [app.read, app.write]` |
+| APIM (`<env>.tfvars`, `apis.v1`) | `required_roles = ["app.read", "app.write"]`, `write_roles = ["app.write"]` (`write_operations` defaults to `["post-cases"]`) | Operation policy `policies/write-operation-policy.xml` on `post-cases`: 403 "This operation needs the app.write role." |
+| Service (`<env>.yml`) | `AUTH_ROLES: "app.read,app.write"`, `AUTH_WRITE_ROLES: "app.write"` (service ≥ 1.1.0) | `POST /v{N}/cases` without it → `403 MISSING_WRITE_ROLE`, never forwarded to CP |
+
+Order, so no caller is locked out partway: **Entra roles first**, then the service image (empty
+`AUTH_WRITE_ROLES` keeps the old behaviour), then APIM, then the `<env>.yml` settings + pipeline 434.
+`AUTH_WRITE_ROLES` must be a subset of `AUTH_ROLES` or the pod won't start. Callers need a **new token**
+after a role is granted. Rollback: empty `write_roles` and `AUTH_WRITE_ROLES`, no code revert.
+
+In `tfvars`, keep comments **above** `apis = {`, not inside the block: a comment line splits the
+`terraform fmt` alignment groups and fails the Terraform Precheck.
 
 ## Dev checklist
 
@@ -78,7 +97,7 @@ to become the SIT entry point later. Keep `demo.tfvars` in step with `preview.tf
       `vX.Y.Z` → image `X.Y.Z_<time>` from the release run's Wait-ACR-Copy log.
 - [ ] 6. `cp-vp-aks-deploy` PR into **`env/sit`**: **all three** of `apps_to_deploy`, the `services_values.yml`
       block (release tag) and `sit.yml` (`AUTH_TENANT_ID` stg, `AUTH_AUDIENCE` = stg API app,
-      `AUTH_ROLES: app.read`, `PUBLIC_BASE_URL: https://sps-api-mgmt.preview.api.hmcts.net/amp/cpci/v1`).
+      `AUTH_ROLES: "app.read,app.write"`, `AUTH_WRITE_ROLES: "app.write"` (see Write role), `PUBLIC_BASE_URL: https://sps-api-mgmt.preview.api.hmcts.net/amp/cpci/v1`).
 - [ ] 7. Pipeline 434 with the SIT values. The cluster is **CL01**, not CL02.
 - [ ] 8. CJSCPPUID mapping in `vars/sit.tfvars` (`KV-SIT-CCM-01` / `RG-SIT-KV-CCM-01`) + pipeline 550.
       **Find the SIT user id with the query below. Don't copy dev's.**
@@ -178,6 +197,9 @@ curl -s -w '\n%{http_code}\n' -H "Authorization: Bearer $SIT_TOKEN" -H "Ocp-Apim
 | `404 NOT_FOUND` (unknown id) | The whole chain works: token, APIM, pod, Key Vault mapping, CP |
 | `POST /cases` → `202` with `statusURL` on the right public URL | Submit works, and `PUBLIC_BASE_URL` is right |
 | `401` "JWT token failed CNP validation" / "Missing CNP Authorization header." | Token wrong or missing (APIM) |
+| `POST /cases` → `403` "This operation needs the app.write role." | Caller has only `app.read` (expected for the test client). APIM refused it |
+| `403 MISSING_WRITE_ROLE` | Same, refused by the service (APIM without `write_roles`, or a direct call) |
+| `401` when you expected `403` | `$SIT_TOKEN` holds an AADSTS error, not a token (wrong secret for that client id). Check `echo "${#SIT_TOKEN} ${SIT_TOKEN:0:3}"` shows about 1300 and `eyJ`. Each client uses its own secret; scope and subscription key stay the same |
 | `403 CALLER_NOT_ONBOARDED` | No `CIVIL-<caller>` secret yet (pipeline 550 not applied, or still cached) |
 | `403 BACKEND_FORBIDDEN` | CP refused the mapped user: wrong id for this environment, or no `CIVIL_CASE` |
 | `400` "The prosecutor information does not match" | CP user isn't in a group for that prosecutor (see above) |
@@ -195,4 +217,7 @@ kubectl --context K8-SIT-CS01-CL01 logs -n ns-sit-amp-01 deploy/caseingestion-ca
 - The service release workflow uses the organisation secret `HMCTS_CP_ADO_PAT`. It isn't in the repo's secret
   list, but it works. Don't "fix" it to `HMCTS_ADO_PAT`.
 - `env/sit`: pipeline 434 with `K8-SIT-CS01-CL02` fails ("No value found at secret/terraform/sit/K8-SIT-CS01-CL02/…").
+- `external-entra-id` applies sbox → stg → prod in order. A failing sbox stage (even another team's change) stops
+  stg: check the run's Staging PlanApply before testing.
+- CI's PMD rule set forbids `var` (UseExplicitTypes) in the service, although the local build passes.
 - APIM demo returns 502 on `demo.api.hmcts.net`. Use the `sps-api-mgmt.<env>.api.hmcts.net` hosts.
