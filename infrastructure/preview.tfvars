@@ -32,7 +32,7 @@ apis = {
     name                = "api-common-platform-cpci-interface-v1"
     display_name        = "Civil Case Ingestion Case API (cpci) v1"
     path                = "amp/cpci/v1"
-    service_host        = "sitamp01-appgw.sit.nl.cjscp"
+    service_host        = "ccp-marketplace.sit.nl.cjscp"
     service_path        = "/cpci/v1"
     revision            = "1"
     required_roles      = ["app.read", "app.write"]
@@ -43,3 +43,16 @@ apis = {
 }
 
 # No entra_token_helper: the token helper is sandbox only.
+
+# CP token exchange (ADR 004): the service sits behind the oauth gateway on SIT, which needs a CP token. APIM
+# validates the caller's token (and app.write for POST), then swaps it for a CP token for the cpci publisher.
+token_exchange = {
+  tenant_id = "e2995d11-9947-4e78-9de6-d44e0603518e" # CP nonlive (mdv), serves SIT
+  audience  = "3cf73396-7f30-480e-9c77-a218fc86138f" # spn_amp_api_cpci_publisher (mdv)
+  # "<external consumer client ID>" = "<CP-access app client ID>"
+  client_map = {
+    "e5b947ce-a761-4373-a437-2e21447d4808" = "7b4c0825-444b-42fd-a2a1-08316b566194" # amp-test-external-client (stg) => amp-cpaccess-consumer-preview
+    "cfc4d419-ff0f-472e-859f-bce653826b84" = "7b4c0825-444b-42fd-a2a1-08316b566194" # amp-enforcement-external-client (stg) => amp-cpaccess-consumer-preview
+  }
+  reject_unmapped = true
+}
