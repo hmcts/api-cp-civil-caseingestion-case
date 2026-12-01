@@ -151,7 +151,7 @@ against every environment, including prp, prd and mpd, and apply other teams' dr
 | Branch | `main` |
 | `tfversion` | default (`1.13.3`) |
 | `overrideAction` | `apply` |
-| `targetResources` | `azurerm_key_vault_secret.cjscppuid_mapping["<caller client id>"]` |
+| `targetResources` | `azurerm_key_vault_secret.cjscppuid_mapping["<caller client id>"]`. Several: **comma-separated, one line, no spaces, no `[ ]` around the list** (the template splits on commas and puts the value unquoted in `[[ … ]]`; a space gives "line 12: conditional binary operator expected"). Keys starting with a letter can drop their quotes (`a.b[cpci],c.d[cpci]`); keys starting with a digit, such as client ids, **must keep them** ("Index key must be followed by a closing bracket" otherwise) |
 | `planEnvironments` | one line, box cleared first: `[{platform: nonlive, environments: [sit]}]`. Multi-line or leftovers give "Mapping values are not allowed" / "did not find expected ',' or ']'" |
 
 **Before approving:**
