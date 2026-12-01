@@ -27,7 +27,7 @@ apis = {
     name           = "api-common-platform-case-interface-v1"
     display_name   = "Civil Case Ingestion Case API (cpci) v1"
     path           = "amp/cpci/v1"
-    service_host   = "devamp01-appgw.dev.nl.cjscp"
+    service_host   = "ccp-marketplace.dev.nl.cjscp"
     service_path   = "/cpci/v1"
     revision       = "1"
     required_roles = ["app.read", "app.write"]
@@ -40,4 +40,17 @@ apis = {
 # Lets clients get a token with their own credentials in the sandbox portal (see entra-token.tf).
 entra_token_helper = {
   app_insights_logger_name = "sps-api-mgmt-sbox-logger"
+}
+
+# CP token exchange (ADR 004): the service sits behind the oauth gateway on dev, which needs a CP token. APIM
+# validates the caller's token (and app.write for POST), then swaps it for a CP token for the cpci publisher.
+token_exchange = {
+  tenant_id = "e2995d11-9947-4e78-9de6-d44e0603518e" # CP nonlive (mdv)
+  audience  = "CPCI_PUBLISHER_CLIENT_ID"             # spn_amp_api_cpci_publisher (mdv), cpp-terraform-federation-credentials #70
+  # "<external consumer client ID>" = "<CP-access app client ID>"
+  client_map = {
+    "378a2954-c99b-4f8d-a35b-e0e70ecd3ea5" = "6e2b811a-29f0-40a3-9af8-2ad42c62d0cd" # amp-test-external-client => amp-cpaccess-consumer-poc-sbox
+    "f550dab8-8103-42fe-931b-f03bf80185ef" = "6e2b811a-29f0-40a3-9af8-2ad42c62d0cd" # amp-enforcement-external-client => amp-cpaccess-consumer-poc-sbox
+  }
+  reject_unmapped = true
 }

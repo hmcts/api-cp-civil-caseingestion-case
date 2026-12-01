@@ -1,11 +1,10 @@
 <!--
-  Operation policy for write operations (POST /cases). The API policy has already validated the token
-  (issuer, audience, one of required_roles); this adds that the token must also carry one of write_roles.
-  A token without it gets 403 and never reaches the backend.
+  Operation policy for write operations (POST /cases). The token must also carry one of write_roles; a token
+  without it gets 403 and never reaches the backend. It runs BEFORE <base /> (the API policy), because the API
+  policy may swap the caller's token for a Common Platform token (token_exchange), which has other roles.
 -->
 <policies>
     <inbound>
-        <base />
         <validate-jwt header-name="Authorization" failed-validation-httpcode="403" failed-validation-error-message="This operation needs the ${join(" or ", write_roles)} role.">
             <openid-config url="https://login.microsoftonline.com/${tenant_id}/v2.0/.well-known/openid-configuration" />
             <audiences>
@@ -22,6 +21,7 @@
                 </claim>
             </required-claims>
         </validate-jwt>
+        <base />
     </inbound>
     <backend>
         <base />
