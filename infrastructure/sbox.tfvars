@@ -46,7 +46,7 @@ entra_token_helper = {
 # validates the caller's token (and app.write for POST), then swaps it for a CP token for the cpci publisher.
 token_exchange = {
   tenant_id = "e2995d11-9947-4e78-9de6-d44e0603518e" # CP nonlive (mdv)
-  audience  = "CPCI_PUBLISHER_CLIENT_ID"             # spn_amp_api_cpci_publisher (mdv), cpp-terraform-federation-credentials #70
+  audience  = "3cf73396-7f30-480e-9c77-a218fc86138f" # spn_amp_api_cpci_publisher (mdv), cpp-terraform-federation-credentials #70
   # "<external consumer client ID>" = "<CP-access app client ID>"
   client_map = {
     "378a2954-c99b-4f8d-a35b-e0e70ecd3ea5" = "6e2b811a-29f0-40a3-9af8-2ad42c62d0cd" # amp-test-external-client => amp-cpaccess-consumer-poc-sbox
