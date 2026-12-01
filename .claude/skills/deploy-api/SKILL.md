@@ -28,11 +28,12 @@ https://hmcts.atlassian.net/wiki/spaces/DATAIN/pages/391775615/CPCI-new-API-runb
 | --- | --- | --- |
 | Public URL | `https://sandbox.api.hmcts.net/amp/cpci/v1` | `https://sps-api-mgmt.preview.api.hmcts.net/amp/cpci/v1` |
 | APIM instance / tfvars | `sps-api-mgmt-sbox` / `infrastructure/sbox.tfvars` | `sps-api-mgmt-preview` / `infrastructure/preview.tfvars` |
-| Entra tenant | sbox `d44f885c-4fac-47bf-afde-d7d861ec4d7b` | stg `db827888-77df-4707-b3d9-24a3dfe32889` |
+| Entra tenant (callers) | sbox `d44f885c-4fac-47bf-afde-d7d861ec4d7b` | stg `db827888-77df-4707-b3d9-24a3dfe32889` |
 | API app (audience) | `amp-api-caseingestion` `6474e0e1-d2b3-4383-a7d0-5253c8dc9ff4` | `amp-api-cpci` `6ce2737c-86bc-4e5c-8399-e3986c598879` |
 | Test caller `amp-test-external-client` | `378a2954-c99b-4f8d-a35b-e0e70ecd3ea5` (`app.read` only) | `e5b947ce-a761-4373-a437-2e21447d4808` (`app.read` only: POST gets 403) |
 | Enforcement caller `amp-enforcement-external-client` | `f550dab8-8103-42fe-931b-f03bf80185ef` (`app.read` + `app.write`) | `cfc4d419-ff0f-472e-859f-bce653826b84` (`app.read` + `app.write` on `amp-api-cpci`) |
-| APIM backend (`service_host`) | `devamp01-appgw.dev.nl.cjscp` | `sitamp01-appgw.sit.nl.cjscp` |
+| Token the service checks (`AUTH_TENANT_ID` / `AUTH_AUDIENCE`) | CP token after APIM's swap: CP nonlive `e2995d11-9947-4e78-9de6-d44e0603518e` / `spn_amp_api_cpci_publisher` `3cf73396-7f30-480e-9c77-a218fc86138f` | the caller's stg token: stg tenant / `amp-api-cpci` |
+| APIM backend (`service_host`) | `ccp-marketplace.dev.nl.cjscp` (oauth gateway `auth01`) | `sitamp01-appgw.sit.nl.cjscp` (apps gateway `ingress01`) |
 | Deploy branch / env file | `env/dev` / `services/service-cp-civil-caseingestion-case/dev.yml` | `env/sit` / `services/service-cp-civil-caseingestion-case/sit.yml` |
 | Cluster / namespace | `K8-DEV-CS01-CL01` / `ns-dev-amp-01` | `K8-SIT-CS01-CL01` / `ns-sit-amp-01` |
 | Pipeline 434 stack / cpbackendenv | `devamp01` / `steccm64` | `sitamp01` / `sitccm01` |
@@ -61,6 +62,39 @@ after a role is granted. Rollback: empty `write_roles` and `AUTH_WRITE_ROLES`, n
 
 In `tfvars`, keep comments **above** `apis = {`, not inside the block: a comment line splits the
 `terraform fmt` alignment groups and fails the Terraform Precheck.
+
+## CP token swap (dev since 1 Dec 2026)
+
+Dev services sit behind the istio **oauth gateway** (`auth01`, cp-vp-aks-deploy #163), which only accepts a token
+from the CP nonlive tenant (issuer check only). APIM sandbox therefore swaps the caller's token (ADR 004, plan 008 in
+the service repo; copied from slc, courtschedule #231):
+
+1. The API policy validates the caller's token (`extJwt`). The `post-cases` write check runs **before** `<base />`,
+   because the swap replaces `Authorization`.
+2. `token_exchange` in `sbox.tfvars` drives the shared `token-exchange` fragment: `client_map` maps the caller's
+   `azp` to a CP-access app; APIM signs in as it (managed identity, no secret) and gets a CP token for
+   `audience` = our CP publisher. `reject_unmapped = true` gives an unmapped caller 403.
+3. The service validates the CP token (`AUTH_TENANT_ID` = CP nonlive, `AUTH_AUDIENCE` = the publisher). The caller it
+   sees is the CP-access app `amp-cpaccess-consumer-poc-sbox` `6e2b811a-…`, so `CIVIL-6e2b811a-…` is the mapping.
+
+| Piece | Where |
+| --- | --- |
+| CP publisher `spn_amp_api_cpci_publisher` (roles app.read, app.write) | `cpp-terraform-federation-credentials` `vars/mdv.tfvars` `spn_publishers`, pipeline 550 `mdv` |
+| Grant to the CP-access app | same file, `spn_external_consumers["amp-cpaccess-consumer-poc-sbox"].publisher_permissions` |
+| CP-access app itself | `central-app-registration` (one per APIM instance, shared by every API) |
+| CJSCPPUID for the CP-access app | `vars/dev.tfvars` `cjscppuid_mappings`, pipeline 550 `dev` |
+| Publisher client id | `az ad app list --display-name spn_amp_api_cpci_publisher` (CP nonlive login), or `KV-MDV-CCM-01` `spn-amp-api-cpci-publisher-id` |
+
+**A new sbox caller** needs: its client id → `6e2b811a-…` in `client_map` (api repo), and the Entra grant on
+`amp-api-caseingestion`. No new CJSCPPUID mapping: every caller is `6e2b811a-…` after the swap.
+
+**Shared CP-access app:** every CP token carries the same roles, so only APIM separates `app.read` from
+`app.write`; the service's write check always passes on dev.
+
+**Cutover rule:** APIM (`token_exchange`, `service_host`) and the service (`AUTH_TENANT_ID`/`AUTH_AUDIENCE`, oauth
+gateway) switch together. Interim without a swap: `ingressGateway: apps` in the service's `services_values.yml`
+block (back to `ingress01`). SIT is still on the apps gateway; repeat this there with the SIT CP tenant and
+`amp-cpaccess-consumer-preview` when it moves.
 
 ## Dev checklist
 
