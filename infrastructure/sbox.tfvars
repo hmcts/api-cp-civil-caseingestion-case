@@ -24,7 +24,7 @@ apis = {
     # so terraform-infra.yaml bundles each version folder in place before Terraform runs.
     openapi_spec_path = "../src/main/resources/openapi/v1/openapi.yml"
     # Explicit, because every version shares the spec's info.title.
-    name           = "api-common-platform-case-interface-v1"
+    name           = "api-common-platform-cpci-interface-v1"
     display_name   = "Civil Case Ingestion Case API (cpci) v1"
     path           = "amp/cpci/v1"
     service_host   = "ccp-marketplace.dev.nl.cjscp"
