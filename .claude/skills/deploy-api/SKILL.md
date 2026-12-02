@@ -32,8 +32,8 @@ https://hmcts.atlassian.net/wiki/spaces/DATAIN/pages/391775615/CPCI-new-API-runb
 | API app (audience) | `amp-api-caseingestion` `6474e0e1-d2b3-4383-a7d0-5253c8dc9ff4` | `amp-api-cpci` `6ce2737c-86bc-4e5c-8399-e3986c598879` |
 | Test caller `amp-test-external-client` | `378a2954-c99b-4f8d-a35b-e0e70ecd3ea5` (`app.read` only) | `e5b947ce-a761-4373-a437-2e21447d4808` (`app.read` only: POST gets 403) |
 | Enforcement caller `amp-enforcement-external-client` | `f550dab8-8103-42fe-931b-f03bf80185ef` (`app.read` + `app.write`) | `cfc4d419-ff0f-472e-859f-bce653826b84` (`app.read` + `app.write` on `amp-api-cpci`) |
-| Token the service checks (`AUTH_TENANT_ID` / `AUTH_AUDIENCE`) | CP token after APIM's swap: CP nonlive `e2995d11-9947-4e78-9de6-d44e0603518e` / `spn_amp_api_cpci_publisher` `3cf73396-7f30-480e-9c77-a218fc86138f` | the caller's stg token: stg tenant / `amp-api-cpci` |
-| APIM backend (`service_host`) | `ccp-marketplace.dev.nl.cjscp` (oauth gateway `auth01`) | `sitamp01-appgw.sit.nl.cjscp` (apps gateway `ingress01`) |
+| Token the service checks (`AUTH_TENANT_ID` / `AUTH_AUDIENCE`) | CP token after APIM's swap: CP nonlive `e2995d11-9947-4e78-9de6-d44e0603518e` / `spn_amp_api_cpci_publisher` `3cf73396-7f30-480e-9c77-a218fc86138f` | CP token after APIM's swap: CP nonlive / the same `spn_amp_api_cpci_publisher` `3cf73396-…` |
+| APIM backend (`service_host`) | `ccp-marketplace.dev.nl.cjscp` (oauth gateway `auth01`) | `ccp-marketplace.sit.nl.cjscp` (oauth gateway `auth01`) |
 | Deploy branch / env file | `env/dev` / `services/service-cp-civil-caseingestion-case/dev.yml` | `env/sit` / `services/service-cp-civil-caseingestion-case/sit.yml` |
 | Cluster / namespace | `K8-DEV-CS01-CL01` / `ns-dev-amp-01` | `K8-SIT-CS01-CL01` / `ns-sit-amp-01` |
 | Pipeline 434 stack / cpbackendenv | `devamp01` / `steccm64` | `sitamp01` / `sitccm01` |
@@ -63,7 +63,7 @@ after a role is granted. Rollback: empty `write_roles` and `AUTH_WRITE_ROLES`, n
 In `tfvars`, keep comments **above** `apis = {`, not inside the block: a comment line splits the
 `terraform fmt` alignment groups and fails the Terraform Precheck.
 
-## CP token swap (dev since 1 Dec 2026)
+## CP token swap (dev since 1 Dec 2026, SIT since 2 Dec 2026)
 
 Dev services sit behind the istio **oauth gateway** (`auth01`, cp-vp-aks-deploy #163), which only accepts a token
 from the CP nonlive tenant (issuer check only). APIM sandbox therefore swaps the caller's token (ADR 004, plan 008 in
@@ -93,8 +93,12 @@ the service repo; copied from slc, courtschedule #231):
 
 **Cutover rule:** APIM (`token_exchange`, `service_host`) and the service (`AUTH_TENANT_ID`/`AUTH_AUDIENCE`, oauth
 gateway) switch together. Interim without a swap: `ingressGateway: apps` in the service's `services_values.yml`
-block (back to `ingress01`). SIT is still on the apps gateway; repeat this there with the SIT CP tenant and
-`amp-cpaccess-consumer-preview` when it moves.
+block (back to `ingress01`).
+
+**SIT differences** (api #25, cp-vp-aks-deploy #182, federation #72): the CP-access app is
+`amp-cpaccess-consumer-preview` `7b4c0825-…` (granted in `mdv.tfvars`, mapped in `vars/sit.tfvars` to `463b33a1-…`);
+the same CP tenant and publisher; `service_host = "ccp-marketplace.sit.nl.cjscp"`. On `env/sit` the oauth gateway is
+**opt-in** (`ingressGateway: oauth`, default `apps`), the reverse of `env/dev`. Demo has no swap (doesn't reach CP).
 
 ## Dev checklist
 
